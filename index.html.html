@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Room Generator - Responsive</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { overflow: hidden; font-family: sans-serif; background: #1e1e1e; color: #f0f0f0; }
+    #canvas-container { width: 100vw; height: 100vh; display: block; }
+
+    #ui-panel {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      width: 255px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      background: rgba(30, 30, 30, 0.88);
+      border: 1px solid #444;
+      border-radius: 6px;
+      padding: 12px;
+      backdrop-filter: blur(4px);
+      font-size: 13px;
+      z-index: 10;
+    }
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #555;
+      padding-bottom: 6px;
+    }
+    .panel-header h2 {
+      font-size: 14px;
+      margin: 0;
+    }
+    #panel-toggle {
+      display: none;
+      width: auto;
+      margin: 0;
+      padding: 4px 10px;
+      font-size: 11px;
+      background: #444;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    #ui-panel h3 {
+      font-size: 12px;
+      margin: 12px 0 6px;
+      color: #ddd;
+      border-top: 1px solid #444;
+      padding-top: 8px;
+    }
+    .control-group { margin-bottom: 10px; }
+    .control-group label {
+      display: block;
+      font-size: 11px;
+      color: #bbb;
+      margin-bottom: 4px;
+    }
+    select, input[type="range"] { width: 100%; }
+    select {
+      padding: 6px 8px;
+      background: #2c2c2c;
+      color: #fff;
+      border: 1px solid #555;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    button {
+      width: 100%;
+      padding: 7px 10px;
+      background: #3a7bd5;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+    button:hover { background: #2d62ab; }
+    button.secondary { background: #4a4a4a; }
+    button.secondary:hover { background: #5c5c5c; }
+    button.active { background: #2e8b57; }
+    button.danger { background: #b83b3b; }
+    button.danger:hover { background: #962f2f; }
+    button.export { background: #6b4fbb; margin-top: 6px; }
+    button.export:hover { background: #563e99; }
+
+    .btn-row { display: flex; gap: 6px; }
+    .btn-row button { flex: 1; }
+
+    .room-info {
+      font-size: 11px;
+      color: #ccc;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 6px 8px;
+      border-radius: 4px;
+      margin-bottom: 10px;
+    }
+    #selection-panel {
+      display: none;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid #555;
+      border-radius: 4px;
+      padding: 8px;
+      margin-top: 6px;
+    }
+    .hint {
+      font-size: 11px;
+      color: #aaa;
+      line-height: 1.5;
+      margin-top: 8px;
+    }
+
+    @media (max-width: 768px) {
+      #ui-panel {
+        top: auto;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        max-height: 55vh;
+        border-radius: 12px 12px 0 0;
+        border-left: none;
+        border-right: none;
+        border-bottom: none;
+        padding: 10px 14px 16px;
+      }
+      .panel-header {
+        margin-bottom: 0;
+        border-bottom: none;
+        padding-bottom: 0;
+        cursor: pointer;
+      }
+      #panel-toggle {
+        display: inline-block;
+      }
+      #panel-content {
+        margin-top: 10px;
+        border-top: 1px solid #555;
+        padding-top: 10px;
+      }
+      #ui-panel.collapsed #panel-content {
+        display: none;
+      }
+      button, select {
+        padding: 9px 10px;
+        font-size: 13px;
+      }
+    }
+  </style>
+
+  <script src="https://unpkg.com/three@0.147.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://unpkg.com/three@0.147.0/examples/js/controls/TransformControls.js"></script>
+  <script src="https://unpkg.com/three@0.147.0/examples/js/exporters/GLTFExporter.js"></script>
+</head>
+<body>
+
+  <div id="canvas-container"></div>
+
+  <div id="ui-panel" class="collapsed">
+    <div class="panel-header" id="panel-header">
+      <h2>3D Room Generator</h2>
+      <button id="panel-toggle" type="button">メニューを開く ▲</button>
+    </div>
+
+    <div id="panel-content">
+      <div class="control-group">
+        <label for="room-select">部屋プリセット</label>
+        <select id="room-select">
+          <option value="apartment">アパートの部屋（1K想定）</option>
+          <option value="classroom">教室</option>
+          <option value="infirmary">保健室</option>
+        </select>
+      </div>
+
+      <div id="room-info" class="room-info"></div>
+
+      <button id="btn-reset-camera" class="secondary">視点をリセット</button>
+
+      <h3>照明設定</h3>
+      <div class="control-group">
+        <label for="light-intensity">主光源の強さ：<span id="light-val">1.0</span></label>
+        <input type="range" id="light-intensity" min="0.2" max="1.8" step="0.05" value="1.0" />
+      </div>
+
+      <h3>家具・オブジェクトの追加</h3>
+      <div class="control-group">
+        <select id="add-furniture-select">
+          <optgroup label="家具・設備">
+            <option value="bed">ベッド（アパート用）</option>
+            <option value="simpleDesk">デスク</option>
+            <option value="bookshelf">本棚</option>
+            <option value="schoolDeskSet">学習机＋椅子セット</option>
+            <option value="teacherDesk">教卓</option>
+            <option value="podium">講壇（演台）</option>
+            <option value="blackboard">黒板</option>
+            <option value="window">窓</option>
+            <option value="infirmaryBed">医療用ベッド</option>
+            <option value="heightScale">身長計</option>
+          </optgroup>
+          <optgroup label="人間（簡略モデル）">
+            <option value="humanStanding">人間（立ち姿）</option>
+            <option value="humanSitting">人間（座り）</option>
+          </optgroup>
+        </select>
+        <button id="btn-add-furniture" style="margin-top: 6px;">部屋に追加</button>
+      </div>
+
+      <div id="selection-panel">
+        <div style="font-size: 11px; color: #ddd; margin-bottom: 6px;">
+          選択中：<span id="selected-name">-</span>
+        </div>
+        <div class="btn-row">
+          <button id="btn-mode-translate" class="active">移動</button>
+          <button id="btn-mode-rotate" class="secondary">回転</button>
+        </div>
+        <button id="btn-delete-selected" class="danger">選択中のオブジェクトを削除</button>
+      </div>
+
+      <h3>エクスポート</h3>
+      <button id="btn-export-glb" class="export">3Dモデル (.glb) を保存</button>
+
+      <div class="hint">
+        ・家具をクリック/タップ：選択して移動・回転<br>
+        ・床や背景をタップ：選択解除<br>
+        ・1本指ドラッグ：回転 / 2本指：ズーム・移動
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const ROOM_PRESETS = {
+      apartment: {
+        name: 'アパートの部屋（1K想定）',
+        width: 4.5,
+        depth: 5.5,
+        height: 2.4,
+        floorType: 'wood',
+        floorColor: '#c29b6c',
+        wallColor: 0xf4f2ec,
+        camPos: [5.5, 4.5, 6.5],
+        camTarget: [0, 1.0, 0]
+      },
+      classroom: {
+        name: '教室',
+        width: 9.0,
+        depth: 7.0,
+        height: 3.0,
+        floorType: 'wood',
+        floorColor: '#d0b892',
+        wallColor: 0xeeeee6,
+        camPos: [9.5, 6.5, 10.5],
+        camTarget: [0, 1.2, 0]
+      },
+      infirmary: {
+        name: '保健室',
+        width: 6.5,
+        depth: 5.5,
+        height: 2.8,
+        floorType: 'tile',
+        floorColor: '#dde5e2',
+        wallColor: 0xf2f7f5,
+        camPos: [7.0, 5.0, 7.5],
+        camTarget: [0, 1.1, 0]
+      }
+    };
+
+    const TextureGenerator = {
+      createFloorTexture(type, baseColor, repeatX, repeatY) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = baseColor;
+        ctx.fillRect(0, 0, 256, 256);
+
+        if (type === 'wood') {
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
+          ctx.lineWidth = 2;
+          const planks = 4;
+          const h = 256 / planks;
+          for (let i = 0; i <= planks; i++) {
+            const y = i * h;
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(256, y);
+            ctx.stroke();
+
+            if (i < planks) {
+              ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)';
+              ctx.fillRect(0, y + 1, 256, h - 2);
+            }
+          }
+          ctx.beginPath();
+          ctx.moveTo(128, 0); ctx.lineTo(128, h);
+          ctx.moveTo(64, h); ctx.lineTo(64, h * 2);
+          ctx.moveTo(192, h * 2); ctx.lineTo(192, h * 3);
+          ctx.moveTo(96, h * 3); ctx.lineTo(96, h * 4);
+          ctx.stroke();
+        } else if (type === 'tile') {
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.12)';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(0, 0, 128, 128);
+          ctx.strokeRect(128, 0, 128, 128);
+          ctx.strokeRect(0, 128, 128, 128);
+          ctx.strokeRect(128, 128, 128, 128);
+        }
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(repeatX, repeatY);
+        return texture;
+      }
+    };
+
+    const FurnitureFactory = {
+      makeBox(w, h, d, color, x = 0, y = 0, z = 0) {
+        const geo = new THREE.BoxGeometry(w, h, d);
+        const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.05 });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, y + h / 2, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        return mesh;
+      },
+
+      create(type) {
+        let group;
+        let label = type;
+        switch (type) {
+          case 'bed':           group = this.createBed(); label = 'ベッド'; break;
+          case 'simpleDesk':    group = this.createSimpleDesk(); label = 'デスク'; break;
+          case 'bookshelf':     group = this.createBookshelf(); label = '本棚'; break;
+          case 'schoolDeskSet': group = this.createSchoolDeskSet(); label = '学習机＋椅子'; break;
+          case 'teacherDesk':   group = this.createTeacherDesk(); label = '教卓'; break;
+          case 'podium':        group = this.createPodium(); label = '講壇'; break;
+          case 'blackboard':    group = this.createBlackboard(); label = '黒板'; break;
+          case 'window':        group = this.createWindow(); label = '窓'; break;
+          case 'infirmaryBed':  group = this.createInfirmaryBed(); label = '医療用ベッド'; break;
+          case 'heightScale':   group = this.createHeightScale(); label = '身長計'; break;
+          case 'humanStanding': group = this.createHumanStanding(); label = '人間（立ち姿）'; break;
+          case 'humanSitting':  group = this.createHumanSitting(); label = '人間（座り）'; break;
+          default: return null;
+        }
+        group.userData.isFurnitureRoot = true;
+        group.userData.furnitureName = label;
+        group.name = label;
+        return group;
+      },
+
+      createBed() {
+        const g = new THREE.Group();
+        g.add(this.makeBox(1.0, 0.25, 2.0, 0x8b6f4e, 0, 0, 0));
+        g.add(this.makeBox(0.95, 0.2, 1.95, 0xf5f5f5, 0, 0.25, 0));
+        g.add(this.makeBox(0.6, 0.12, 0.35, 0xdbe4ee, 0, 0.45, -0.7));
+        g.add(this.makeBox(0.96, 0.08, 1.2, 0x6c8ebf, 0, 0.45, 0.38));
+        g.add(this.makeBox(1.0, 0.85, 0.08, 0x73593d, 0, 0, -0.96));
+        return g;
+      },
+
+      createSimpleDesk() {
+        const g = new THREE.Group();
+        const wood = 0xb5895a;
+        const leg = 0x555555;
+        g.add(this.makeBox(1.2, 0.04, 0.6, wood, 0, 0.7, 0));
+        g.add(this.makeBox(0.05, 0.7, 0.05, leg, -0.55, 0, -0.25));
+        g.add(this.makeBox(0.05, 0.7, 0.05, leg,  0.55, 0, -0.25));
+        g.add(this.makeBox(0.05, 0.7, 0.05, leg, -0.55, 0,  0.25));
+        g.add(this.makeBox(0.05, 0.7, 0.05, leg,  0.55, 0,  0.25));
+        return g;
+      },
+
+      createBookshelf() {
+        const g = new THREE.Group();
+        const c = 0x9c7a54;
+        g.add(this.makeBox(0.8, 1.6, 0.03, c, 0, 0, -0.135));
+        g.add(this.makeBox(0.03, 1.6, 0.3, c, -0.385, 0, 0));
+        g.add(this.makeBox(0.03, 1.6, 0.3, c,  0.385, 0, 0));
+        for (let i = 0; i <= 4; i++) {
+          g.add(this.makeBox(0.74, 0.03, 0.28, c, 0, i * 0.39, 0));
+        }
+        return g;
+      },
+
+      createSchoolDeskSet() {
+        const g = new THREE.Group();
+        const topColor = 0xd6b888;
+        const pipe = 0x6b7280;
+        g.add(this.makeBox(0.65, 0.03, 0.45, topColor, 0, 0.7, 0));
+        g.add(this.makeBox(0.55, 0.12, 0.35, 0x888888, 0, 0.58, 0));
+        g.add(this.makeBox(0.03, 0.7, 0.03, pipe, -0.28, 0, -0.18));
+        g.add(this.makeBox(0.03, 0.7, 0.03, pipe,  0.28, 0, -0.18));
+        g.add(this.makeBox(0.03, 0.7, 0.03, pipe, -0.28, 0,  0.18));
+        g.add(this.makeBox(0.03, 0.7, 0.03, pipe,  0.28, 0,  0.18));
+        g.add(this.makeBox(0.38, 0.03, 0.38, topColor, 0, 0.42, 0.45));
+        g.add(this.makeBox(0.38, 0.22, 0.03, topColor, 0, 0.58, 0.62));
+        g.add(this.makeBox(0.025, 0.42, 0.025, pipe, -0.16, 0, 0.29));
+        g.add(this.makeBox(0.025, 0.42, 0.025, pipe,  0.16, 0, 0.29));
+        g.add(this.makeBox(0.025, 0.75, 0.025, pipe, -0.16, 0, 0.62));
+        g.add(this.makeBox(0.025, 0.75, 0.025, pipe,  0.16, 0, 0.62));
+        return g;
+      },
+
+      createTeacherDesk() {
+        const g = new THREE.Group();
+        g.add(this.makeBox(1.0, 0.9, 0.5, 0xa68153, 0, 0, 0));
+        g.add(this.makeBox(1.06, 0.04, 0.56, 0x8f6b41, 0, 0.9, 0));
+        return g;
+      },
+
+      // 追加：講壇（演台）
+      createPodium() {
+        const g = new THREE.Group();
+        const woodDark = 0x6b4c2e;
+        const woodMain = 0x85603c;
+        g.add(this.makeBox(0.68, 0.06, 0.48, woodDark, 0, 0, 0));    // 台座
+        g.add(this.makeBox(0.58, 0.94, 0.36, woodMain, 0, 0.06, 0)); // 本体
+        // 斜めの天板
+        const topMesh = this.makeBox(0.64, 0.04, 0.46, woodDark, 0, 1.0, 0);
+        topMesh.rotation.x = 0.22;
+        g.add(topMesh);
+        return g;
+      },
+
+      createBlackboard() {
+        const g = new THREE.Group();
+        g.add(this.makeBox(3.6, 1.2, 0.05, 0x2f4f3e, 0, 0.9, 0));
+        g.add(this.makeBox(3.7, 0.05, 0.12, 0x8b6f4e, 0, 0.87, 0.03));
+        g.add(this.makeBox(3.7, 0.05, 0.08, 0x8b6f4e, 0, 2.1, 0));
+        return g;
+      },
+
+      // 追加：窓（壁に貼るイメージ・床から0.9mの位置にサッシ下枠）
+      createWindow() {
+        const g = new THREE.Group();
+        const frameColor = 0xc8ccd0;
+        const w = 1.8;
+        const h = 1.2;
+        const baseY = 0.9;
+        // 外枠（上下左右）
+        g.add(this.makeBox(w, 0.06, 0.08, frameColor, 0, baseY, 0));
+        g.add(this.makeBox(w, 0.06, 0.08, frameColor, 0, baseY + h - 0.06, 0));
+        g.add(this.makeBox(0.06, h, 0.08, frameColor, -w / 2 + 0.03, baseY, 0));
+        g.add(this.makeBox(0.06, h, 0.08, frameColor,  w / 2 - 0.03, baseY, 0));
+        // 中央の桟（引き違い窓風）
+        g.add(this.makeBox(0.04, h - 0.12, 0.06, frameColor, 0, baseY + 0.06, 0));
+        // 半透明ガラス
+        const glassMat = new THREE.MeshStandardMaterial({
+          color: 0xaad8ff,
+          transparent: true,
+          opacity: 0.45,
+          roughness: 0.1,
+          metalness: 0.1,
+          side: THREE.DoubleSide
+        });
+        const glass = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.12, h - 0.12), glassMat);
+        glass.position.set(0, baseY + h / 2, 0);
+        g.add(glass);
+        return g;
+      },
+
+      createInfirmaryBed() {
+        const g = new THREE.Group();
+        g.add(this.makeBox(0.95, 0.35, 1.95, 0xc8d0d4, 0, 0, 0));
+        g.add(this.makeBox(0.9, 0.18, 1.9, 0xffffff, 0, 0.35, 0));
+        g.add(this.makeBox(0.5, 0.1, 0.3, 0xe8f4f8, 0, 0.53, -0.7));
+        g.add(this.makeBox(0.92, 0.08, 1.15, 0xa8d5ba, 0, 0.53, 0.35));
+        g.add(this.makeBox(0.03, 2.0, 0.03, 0x999999, 0.65, 0, -1.0));
+        g.add(this.makeBox(0.03, 2.0, 0.03, 0x999999, 0.65, 0,  1.0));
+        g.add(this.makeBox(0.02, 1.6, 1.9, 0xe8f1ee, 0.65, 0.35, 0));
+        return g;
+      },
+
+      createHeightScale() {
+        const g = new THREE.Group();
+        g.add(this.makeBox(0.38, 0.04, 0.45, 0xd0d0d0, 0, 0, 0));
+        g.add(this.makeBox(0.05, 2.0, 0.05, 0xeeeeee, 0, 0.04, -0.18));
+        g.add(this.makeBox(0.22, 0.02, 0.18, 0x666666, 0, 1.65, -0.1));
+        return g;
+      },
+
+      // 追加：人間（立ち姿・身長約1.7mの簡略モデル）
+      createHumanStanding() {
+        const g = new THREE.Group();
+        const skin = 0xf2d2b6;
+        const shirt = 0x5c7ea3;
+        const pants = 0x3b4252;
+        const shoes = 0x222222;
+
+        // 靴・脚
+        g.add(this.makeBox(0.12, 0.06, 0.22, shoes, -0.1, 0, 0.04));
+        g.add(this.makeBox(0.12, 0.06, 0.22, shoes,  0.1, 0, 0.04));
+        g.add(this.makeBox(0.12, 0.78, 0.14, pants, -0.1, 0.06, 0));
+        g.add(this.makeBox(0.12, 0.78, 0.14, pants,  0.1, 0.06, 0));
+        // 胴体
+        g.add(this.makeBox(0.38, 0.56, 0.2, shirt, 0, 0.84, 0));
+        // 腕
+        g.add(this.makeBox(0.1, 0.54, 0.1, shirt, -0.25, 0.82, 0));
+        g.add(this.makeBox(0.1, 0.54, 0.1, shirt,  0.25, 0.82, 0));
+        // 首・頭
+        g.add(this.makeBox(0.1, 0.08, 0.1, skin, 0, 1.4, 0));
+        const headGeo = new THREE.SphereGeometry(0.12, 16, 16);
+        const headMat = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.7 });
+        const head = new THREE.Mesh(headGeo, headMat);
+        head.position.set(0, 1.58, 0);
+        head.castShadow = true;
+        head.receiveShadow = true;
+        g.add(head);
+
+        return g;
+      },
+
+      // 追加：人間（座り姿・座面高さ約0.42mに合わせる）
+      createHumanSitting() {
+        const g = new THREE.Group();
+        const skin = 0xf2d2b6;
+        const shirt = 0x70967f;
+        const pants = 0x3b4252;
+        const shoes = 0x222222;
+
+        // 足・すね（床から座面高さまで）
+        g.add(this.makeBox(0.12, 0.06, 0.2, shoes, -0.1, 0, 0.42));
+        g.add(this.makeBox(0.12, 0.06, 0.2, shoes,  0.1, 0, 0.42));
+        g.add(this.makeBox(0.12, 0.42, 0.12, pants, -0.1, 0.06, 0.36));
+        g.add(this.makeBox(0.12, 0.42, 0.12, pants,  0.1, 0.06, 0.36));
+        // 太もも（前方に伸びる）
+        g.add(this.makeBox(0.13, 0.13, 0.42, pants, -0.1, 0.43, 0.18));
+        g.add(this.makeBox(0.13, 0.13, 0.42, pants,  0.1, 0.43, 0.18));
+        // 胴体
+        g.add(this.makeBox(0.36, 0.54, 0.2, shirt, 0, 0.46, -0.02));
+        // 腕（少し前に出す）
+        g.add(this.makeBox(0.09, 0.32, 0.09, shirt, -0.24, 0.68, 0));
+        g.add(this.makeBox(0.09, 0.32, 0.09, shirt,  0.24, 0.68, 0));
+        g.add(this.makeBox(0.09, 0.09, 0.28, skin, -0.24, 0.64, 0.15));
+        g.add(this.makeBox(0.09, 0.09, 0.28, skin,  0.24, 0.64, 0.15));
+        // 首・頭
+        g.add(this.makeBox(0.1, 0.08, 0.1, skin, 0, 1.0, -0.02));
+        const headGeo = new THREE.SphereGeometry(0.12, 16, 16);
+        const headMat = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.7 });
+        const head = new THREE.Mesh(headGeo, headMat);
+        head.position.set(0, 1.18, -0.02);
+        head.castShadow = true;
+        head.receiveShadow = true;
+        g.add(head);
+
+        return g;
+      }
+    };
+
+    class SceneManager {
+      constructor(container, onSelectChange) {
+        this.container = container;
+        this.onSelectChange = onSelectChange;
+
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x26282b);
+
+        this.camera = new THREE.PerspectiveCamera(
+          50,
+          window.innerWidth / window.innerHeight,
+          0.1,
+          100
+        );
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.container.appendChild(this.renderer.domElement);
+
+        this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+        this.controls.enableDamping = true;
+        this.controls.dampingFactor = 0.08;
+
+        this.transformControls = new THREE.TransformControls(this.camera, this.renderer.domElement);
+        this.transformControls.setMode('translate');
+        this.transformControls.addEventListener('dragging-changed', (event) => {
+          this.controls.enabled = !event.value;
+        });
+        this.scene.add(this.transformControls);
+
+        this.raycaster = new THREE.Raycaster();
+        this.pointer = new THREE.Vector2();
+        this.selectedObject = null;
+
+        this.setupLights();
+
+        const grid = new THREE.GridHelper(16, 16, 0x4f5257, 0x34363a);
+        grid.position.y = -0.005;
+        this.scene.add(grid);
+
+        this.exportGroup = new THREE.Group();
+        this.roomGroup = new THREE.Group();
+        this.furnitureGroup = new THREE.Group();
+        this.exportGroup.add(this.roomGroup);
+        this.exportGroup.add(this.furnitureGroup);
+        this.scene.add(this.exportGroup);
+
+        this.currentPresetKey = 'apartment';
+        this.loadPreset(this.currentPresetKey);
+
+        window.addEventListener('resize', () => this.onResize());
+        this.renderer.domElement.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+
+        this.animate();
+      }
+
+      setupLights() {
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x8a8275, 0.55);
+        hemiLight.position.set(0, 10, 0);
+        this.scene.add(hemiLight);
+
+        this.dirLight = new THREE.DirectionalLight(0xfffaf0, 1.0);
+        this.dirLight.position.set(6, 10, 7);
+        this.dirLight.castShadow = true;
+        this.dirLight.shadow.mapSize.width = 2048;
+        this.dirLight.shadow.mapSize.height = 2048;
+        this.dirLight.shadow.camera.near = 0.5;
+        this.dirLight.shadow.camera.far = 30;
+        const d = 8;
+        this.dirLight.shadow.camera.left = -d;
+        this.dirLight.shadow.camera.right = d;
+        this.dirLight.shadow.camera.top = d;
+        this.dirLight.shadow.camera.bottom = -d;
+        this.dirLight.shadow.bias = -0.0005;
+        this.scene.add(this.dirLight);
+      }
+
+      setLightIntensity(val) {
+        if (this.dirLight) this.dirLight.intensity = val;
+      }
+
+      loadPreset(key) {
+        const spec = ROOM_PRESETS[key];
+        if (!spec) return;
+        this.deselect();
+        this.currentPresetKey = key;
+        this.buildRoomShell(spec);
+        this.loadRoomLayout(key, spec);
+        this.resetCamera();
+      }
+
+      buildRoomShell(spec) {
+        this.roomGroup.clear();
+        const { width, depth, height, floorType, floorColor, wallColor } = spec;
+
+        const floorTex = TextureGenerator.createFloorTexture(
+          floorType,
+          floorColor,
+          Math.max(2, Math.round(width / 1.5)),
+          Math.max(2, Math.round(depth / 1.5))
+        );
+        const floor = new THREE.Mesh(
+          new THREE.PlaneGeometry(width, depth),
+          new THREE.MeshStandardMaterial({
+            map: floorTex,
+            roughness: 0.85,
+            side: THREE.FrontSide
+          })
+        );
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        this.roomGroup.add(floor);
+
+        const wallMat = new THREE.MeshStandardMaterial({
+          color: wallColor,
+          roughness: 0.92,
+          side: THREE.FrontSide
+        });
+
+        const addWall = (w, h, x, y, z, ry) => {
+          const wall = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat);
+          wall.position.set(x, y, z);
+          wall.rotation.y = ry;
+          wall.receiveShadow = true;
+          this.roomGroup.add(wall);
+        };
+
+        addWall(width, height, 0, height / 2, -depth / 2, 0);
+        addWall(width, height, 0, height / 2,  depth / 2, Math.PI);
+        addWall(depth, height, -width / 2, height / 2, 0, Math.PI / 2);
+        addWall(depth, height,  width / 2, height / 2, 0, -Math.PI / 2);
+
+        const wireframe = new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(width, height, depth)),
+          new THREE.LineBasicMaterial({ color: 0x666666 })
+        );
+        wireframe.position.set(0, height / 2, 0);
+        this.roomGroup.add(wireframe);
+      }
+
+      loadRoomLayout(key, spec) {
+        this.furnitureGroup.clear();
+        const halfW = spec.width / 2;
+        const halfD = spec.depth / 2;
+
+        if (key === 'apartment') {
+          const bed = FurnitureFactory.create('bed');
+          bed.position.set(-halfW + 0.55, 0, -halfD + 1.05);
+          this.furnitureGroup.add(bed);
+
+          const desk = FurnitureFactory.create('simpleDesk');
+          desk.rotation.y = -Math.PI / 2;
+          desk.position.set(halfW - 0.35, 0, -0.4);
+          this.furnitureGroup.add(desk);
+
+          const shelf = FurnitureFactory.create('bookshelf');
+          shelf.position.set(halfW - 0.55, 0, -halfD + 0.2);
+          this.furnitureGroup.add(shelf);
+
+        } else if (key === 'classroom') {
+          const bb = FurnitureFactory.create('blackboard');
+          bb.position.set(0, 0, -halfD + 0.06);
+          this.furnitureGroup.add(bb);
+
+          const teacher = FurnitureFactory.create('teacherDesk');
+          teacher.position.set(0, 0, -halfD + 1.1);
+          this.furnitureGroup.add(teacher);
+
+          const cols = 4, rows = 4;
+          const spacingX = 1.65, spacingZ = 1.25;
+          const startX = -((cols - 1) * spacingX) / 2;
+          const startZ = -halfD + 2.45;
+
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const deskSet = FurnitureFactory.create('schoolDeskSet');
+              deskSet.position.set(startX + c * spacingX, 0, startZ + r * spacingZ);
+              this.furnitureGroup.add(deskSet);
+            }
+          }
+
+        } else if (key === 'infirmary') {
+          const bed1 = FurnitureFactory.create('infirmaryBed');
+          bed1.position.set(-halfW + 0.55, 0, -halfD + 1.1);
+          this.furnitureGroup.add(bed1);
+
+          const bed2 = FurnitureFactory.create('infirmaryBed');
+          bed2.position.set(-halfW + 0.55, 0, -halfD + 3.4);
+          this.furnitureGroup.add(bed2);
+
+          const desk = FurnitureFactory.create('simpleDesk');
+          desk.rotation.y = -Math.PI / 2;
+          desk.position.set(halfW - 0.5, 0, 0.6);
+          this.furnitureGroup.add(desk);
+
+          const scale = FurnitureFactory.create('heightScale');
+          scale.position.set(halfW - 0.35, 0, -halfD + 0.35);
+          this.furnitureGroup.add(scale);
+        }
+      }
+
+      addFurniture(type) {
+        const obj = FurnitureFactory.create(type);
+        if (!obj) return;
+        obj.position.set(0, 0, 0);
+        this.furnitureGroup.add(obj);
+        this.selectObject(obj);
+      }
+
+      deleteSelected() {
+        if (!this.selectedObject) return;
+        this.furnitureGroup.remove(this.selectedObject);
+        this.deselect();
+      }
+
+      selectObject(obj) {
+        this.selectedObject = obj;
+        this.transformControls.attach(obj);
+        if (this.onSelectChange) this.onSelectChange(obj);
+      }
+
+      deselect() {
+        this.selectedObject = null;
+        this.transformControls.detach();
+        if (this.onSelectChange) this.onSelectChange(null);
+      }
+
+      setTransformMode(mode) {
+        this.transformControls.setMode(mode);
+      }
+
+      onPointerDown(event) {
+        if (event.button !== 0 || this.transformControls.axis !== null) return;
+
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+        this.raycaster.setFromCamera(this.pointer, this.camera);
+        const intersects = this.raycaster.intersectObjects(this.furnitureGroup.children, true);
+
+        if (intersects.length > 0) {
+          let target = intersects[0].object;
+          while (target && !target.userData.isFurnitureRoot) {
+            target = target.parent;
+          }
+          if (target) {
+            this.selectObject(target);
+            return;
+          }
+        }
+        this.deselect();
+      }
+
+      exportGLB() {
+        this.deselect();
+        const exporter = new THREE.GLTFExporter();
+        exporter.parse(
+          this.exportGroup,
+          (result) => {
+            const blob = new Blob([result], { type: 'application/octet-stream' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `room_${this.currentPresetKey}.glb`;
+            a.click();
+            URL.revokeObjectURL(url);
+          },
+          (error) => {
+            alert('エクスポートに失敗しました: ' + error);
+          },
+          { binary: true }
+        );
+      }
+
+      resetCamera() {
+        const spec = ROOM_PRESETS[this.currentPresetKey];
+        this.camera.position.set(...spec.camPos);
+        this.controls.target.set(...spec.camTarget);
+        this.controls.update();
+      }
+
+      onResize() {
+        this.camera.aspect = window.innerWidth / window.innerHeight;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+
+      animate() {
+        requestAnimationFrame(() => this.animate());
+        this.controls.update();
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
+
+    // =========================================
+    // UIController
+    // =========================================
+    const uiPanel = document.getElementById('ui-panel');
+    const panelHeader = document.getElementById('panel-header');
+    const panelToggle = document.getElementById('panel-toggle');
+
+    function toggleMobilePanel(e) {
+      e.stopPropagation();
+      const isCollapsed = uiPanel.classList.toggle('collapsed');
+      panelToggle.textContent = isCollapsed ? 'メニューを開く ▲' : '閉じる ▼';
+    }
+    panelHeader.addEventListener('click', toggleMobilePanel);
+    panelToggle.addEventListener('click', toggleMobilePanel);
+
+    const container = document.getElementById('canvas-container');
+    const selectionPanel = document.getElementById('selection-panel');
+    const selectedName = document.getElementById('selected-name');
+    const btnTranslate = document.getElementById('btn-mode-translate');
+    const btnRotate = document.getElementById('btn-mode-rotate');
+
+    const sceneManager = new SceneManager(container, (selectedObj) => {
+      if (selectedObj) {
+        selectionPanel.style.display = 'block';
+        selectedName.textContent = selectedObj.userData.furnitureName || '家具';
+      } else {
+        selectionPanel.style.display = 'none';
+      }
+    });
+
+    const roomSelect = document.getElementById('room-select');
+    const roomInfo = document.getElementById('room-info');
+
+    function updateRoomInfo(key) {
+      const spec = ROOM_PRESETS[key];
+      roomInfo.textContent = `幅 ${spec.width}m × 奥行 ${spec.depth}m × 高さ ${spec.height}m`;
+    }
+
+    roomSelect.addEventListener('change', (e) => {
+      const key = e.target.value;
+      sceneManager.loadPreset(key);
+      updateRoomInfo(key);
+    });
+
+    document.getElementById('btn-reset-camera').addEventListener('click', () => {
+      sceneManager.resetCamera();
+    });
+
+    const lightSlider = document.getElementById('light-intensity');
+    const lightVal = document.getElementById('light-val');
+    lightSlider.addEventListener('input', (e) => {
+      const v = parseFloat(e.target.value);
+      lightVal.textContent = v.toFixed(2);
+      sceneManager.setLightIntensity(v);
+    });
+
+    document.getElementById('btn-add-furniture').addEventListener('click', () => {
+      const type = document.getElementById('add-furniture-select').value;
+      sceneManager.addFurniture(type);
+    });
+
+    document.getElementById('btn-delete-selected').addEventListener('click', () => {
+      sceneManager.deleteSelected();
+    });
+
+    btnTranslate.addEventListener('click', () => {
+      sceneManager.setTransformMode('translate');
+      btnTranslate.className = 'active';
+      btnRotate.className = 'secondary';
+    });
+
+    btnRotate.addEventListener('click', () => {
+      sceneManager.setTransformMode('rotate');
+      btnRotate.className = 'active';
+      btnTranslate.className = 'secondary';
+    });
+
+    document.getElementById('btn-export-glb').addEventListener('click', () => {
+      sceneManager.exportGLB();
+    });
+
+    updateRoomInfo(roomSelect.value);
+  </script>
+</body>
+</html>
